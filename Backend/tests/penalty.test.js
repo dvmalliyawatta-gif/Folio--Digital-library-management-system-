@@ -31,7 +31,8 @@ const stock = async () => (await Book.findById(book._id)).availableStock;
 beforeAll(async () => {
   // Transactions need a replica set, even with a single server.
   replicaSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
-  await mongoose.connect(replicaSet.getUri());
+  // Driver 7.9+ loads "os" with import(), which Jest cannot run, so pass it in.
+  await mongoose.connect(replicaSet.getUri(), { runtimeAdapters: { os: require("os") } });
   await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
 });
 
