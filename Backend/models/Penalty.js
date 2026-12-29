@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { PENALTY_STATUS } = require("../config/constants");
 
 const penaltySchema = new mongoose.Schema(
   {
@@ -6,6 +7,8 @@ const penaltySchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "Rental",
       required: true,
+      // One penalty record per rental, so a rental cannot be charged twice.
+      unique: true,
     },
     reader: {
       type: mongoose.Schema.Types.ObjectId,
@@ -34,8 +37,8 @@ const penaltySchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["pending", "partial", "paid", "waived"],
-      default: "pending",
+      enum: Object.values(PENALTY_STATUS),
+      default: PENALTY_STATUS.PENDING,
     },
     waivedBy: {
       type: mongoose.Schema.Types.ObjectId,

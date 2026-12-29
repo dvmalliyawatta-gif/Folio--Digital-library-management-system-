@@ -65,11 +65,11 @@ const bookSchema = new mongoose.Schema(
 );
 
 // Set availableStock equal to totalStock on new book creation
-bookSchema.pre("save", function (next) {
+
+bookSchema.pre("save", async function() {
   if (this.isNew) {
     this.availableStock = this.totalStock;
   }
-  next();
 });
 
 // Full-text search index
