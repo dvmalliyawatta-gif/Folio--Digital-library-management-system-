@@ -1,239 +1,89 @@
-const bcrypt = require("bcryptjs");
-const crypto = require("crypto");
-const User = require("../models/User");
-const AuditLog = require("../models/AuditLog");
-const { generateAccessToken } = require("../utils/generateToken");
-const generateMembershipId = require("../utils/generateMembershipId");
+const { createAuthService } = require("../services/authService");
+const { getEmailProvider } = require("../services/email");
+const sendFailure = require("../utils/sendFailure");
 
-// ── Register ──────────────────────────────────────────────────────────────────
+const authService = createAuthService({
+  emailProvider: getEmailProvider(),
+  apiUrl: process.env.API_URL || `http://localhost:${process.env.PORT || 5000}`,
+  clientUrl: process.env.CLIENT_URL || "http://localhost:5173",
+});
+
+// The same replies are sent whether or not the account exists.
+const RESET_REPLY = "If that email exists, a reset link has been sent.";
+const RESEND_REPLY = "If that account needs verification, a new link has been sent.";
+
+const ok = (res, message) => res.status(200).json({ success: true, message });
+
+/** Creates a reader account. */
 const register = async (req, res) => {
   try {
-    const { fullName, email, password, phone, address } = req.body;
-
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
-      return res.status(400).json({
-        success: false,
-        message: "Email already registered.",
-      });
-    }
-
-    const passwordHash = await bcrypt.hash(password, 12);
-    const emailVerifyToken = crypto.randomBytes(32).toString("hex");
-    const membershipId = generateMembershipId();
-
-    const user = await User.create({
-      fullName,
-      email,
-      passwordHash,
-      phone,
-      address,
-      membershipId,
-      emailVerifyToken,
-    });
-
-    // TODO: Send verification email with emailVerifyToken
-
-    await AuditLog.create({
-      actor: user._id,
-      action: "USER_REGISTERED",
-      targetModel: "User",
-      targetId: user._id,
-      ipAddress: req.ip,
-    });
-
-    return res.status(201).json({
-      success: true,
-      message: "Registration successful. Please verify your email.",
-    });
+    const { emailSent } = await authService.register(req.body, req.ip);
+    const message = emailSent
+      ? "Registration successful. Please verify your email."
+      : "Account created, but the email could not be sent. Please request a new link.";
+    return res.status(201).json({ success: true, message });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Registration failed.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Registration failed.");
   }
 };
 
-// ── Verify Email ──────────────────────────────────────────────────────────────
+/** Confirms an email address. */
 const verifyEmail = async (req, res) => {
   try {
-    const { token } = req.params;
-
-    const user = await User.findOne({ emailVerifyToken: token });
-    if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid or expired verification token.",
-      });
-    }
-
-    user.emailVerified = true;
-    user.emailVerifyToken = null;
-    await user.save();
-
-    return res.status(200).json({
-      success: true,
-      message: "Email verified successfully. You can now login.",
-    });
+    await authService.verifyEmail(req.params.token);
+    return ok(res, "Email verified successfully. You can now login.");
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Email verification failed.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Email verification failed.");
   }
 };
 
-// ── Login ─────────────────────────────────────────────────────────────────────
+/** Sends a new verification link. */
+const resendVerification = async (req, res) => {
+  try {
+    await authService.resendVerification(req.body.email);
+    return ok(res, RESEND_REPLY);
+  } catch (error) {
+    return sendFailure(res, error, "Failed to process request.");
+  }
+};
+
+/** Signs a user in. */
 const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
-
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: "Invalid email or password.",
-      });
-    }
-
-    const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
-    if (!isPasswordValid) {
-      return res.status(401).json({
-        success: false,
-        message: "Invalid email or password.",
-      });
-    }
-
-    if (!user.emailVerified) {
-      return res.status(403).json({
-        success: false,
-        message: "Please verify your email before logging in.",
-      });
-    }
-
-    if (user.status !== "active") {
-      return res.status(403).json({
-        success: false,
-        message: `Account is ${user.status}. Contact the library.`,
-      });
-    }
-
-    const token = generateAccessToken(user._id, user.role);
-
-    await AuditLog.create({
-      actor: user._id,
-      action: "USER_LOGIN",
-      targetModel: "User",
-      targetId: user._id,
-      ipAddress: req.ip,
-    });
-
-    return res.status(200).json({
-      success: true,
-      message: "Login successful.",
-      token,
-      user: {
-        _id: user._id,
-        fullName: user.fullName,
-        email: user.email,
-        role: user.role,
-        membershipId: user.membershipId,
-        profileImage: user.profileImage,
-        penaltyBalance: user.penaltyBalance,
-      },
-    });
+    const session = await authService.login(req.body, req.ip);
+    return res.status(200).json({ success: true, message: "Login successful.", ...session });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Login failed.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Login failed.");
   }
 };
 
-// ── Forgot Password ───────────────────────────────────────────────────────────
+/** Starts a password reset. */
 const forgotPassword = async (req, res) => {
   try {
-    const { email } = req.body;
-
-    const user = await User.findOne({ email });
-    if (!user) {
-      // Return success even if user not found (security best practice)
-      return res.status(200).json({
-        success: true,
-        message: "If that email exists, a reset link has been sent.",
-      });
-    }
-
-    const resetToken = crypto.randomBytes(32).toString("hex");
-    user.resetPasswordToken = resetToken;
-    user.resetPasswordExpires = Date.now() + 15 * 60 * 1000; // 15 minutes
-    await user.save();
-
-    // TODO: Send reset email with resetToken
-
-    return res.status(200).json({
-      success: true,
-      message: "If that email exists, a reset link has been sent.",
-    });
+    await authService.forgotPassword(req.body.email);
+    return ok(res, RESET_REPLY);
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to process request.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Failed to process request.");
   }
 };
 
-// ── Reset Password ────────────────────────────────────────────────────────────
+/** Finishes a password reset. */
 const resetPassword = async (req, res) => {
   try {
-    const { token } = req.params;
-    const { password } = req.body;
-
-    const user = await User.findOne({
-      resetPasswordToken: token,
-      resetPasswordExpires: { $gt: Date.now() },
-    });
-
-    if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "Reset token is invalid or has expired.",
-      });
-    }
-
-    user.passwordHash = await bcrypt.hash(password, 12);
-    user.resetPasswordToken = null;
-    user.resetPasswordExpires = null;
-    await user.save();
-
-    return res.status(200).json({
-      success: true,
-      message: "Password reset successful. Please login.",
-    });
+    await authService.resetPassword(req.params.token, req.body.password, req.ip);
+    return ok(res, "Password reset successful. Please login.");
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Password reset failed.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Password reset failed.");
   }
 };
 
-// ── Get Current User ──────────────────────────────────────────────────────────
-const getMe = async (req, res) => {
-  return res.status(200).json({
-    success: true,
-    user: req.user,
-  });
-};
+/** Returns the signed-in user. Secret fields are removed by the User model. */
+const getMe = (req, res) => res.status(200).json({ success: true, user: req.user });
 
 module.exports = {
   register,
   verifyEmail,
+  resendVerification,
   login,
   forgotPassword,
   resetPassword,
