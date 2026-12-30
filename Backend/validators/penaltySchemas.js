@@ -1,4 +1,5 @@
 const { z } = require("zod");
+const { objectId, noQuery } = require("./common");
 
 // A sanity ceiling that stops typing mistakes such as extra zeros.
 const MAX_AMOUNT = 1_000_000;
@@ -13,10 +14,8 @@ const amount = z
   .max(MAX_AMOUNT, "Amount is too large.");
 
 const rentalIdParams = z.strictObject({
-  rentalId: z.string().regex(/^[a-f\d]{24}$/i, "Invalid rental ID."),
+  rentalId: objectId("Invalid rental ID."),
 });
-
-const noQuery = z.strictObject({});
 
 // FR-L06: a digital payment must carry its reference.
 const paymentBody = z

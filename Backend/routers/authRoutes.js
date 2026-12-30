@@ -1,6 +1,4 @@
 const express = require("express");
-const router = express.Router();
-
 const {
   register,
   verifyEmail,
@@ -9,17 +7,31 @@ const {
   resetPassword,
   getMe,
 } = require("../controllers/authController");
-
 const { protect } = require("../middleware/authMiddleware");
+const validate = require("../middleware/validate");
+const { noQuery } = require("../validators/common");
+const {
+  registerBody,
+  loginBody,
+  forgotPasswordBody,
+  resetPasswordBody,
+  tokenParams,
+} = require("../validators/authSchemas");
+
+const router = express.Router();
 
 // Public routes
-router.post("/register", register);
-router.post("/login", login);
-router.get("/verify-email/:token", verifyEmail);
-router.post("/forgot-password", forgotPassword);
-router.post("/reset-password/:token", resetPassword);
+router.post("/register", validate({ body: registerBody }), register);
+router.post("/login", validate({ body: loginBody }), login);
+router.get("/verify-email/:token", validate({ params: tokenParams }), verifyEmail);
+router.post("/forgot-password", validate({ body: forgotPasswordBody }), forgotPassword);
+router.post(
+  "/reset-password/:token",
+  validate({ params: tokenParams, body: resetPasswordBody }),
+  resetPassword
+);
 
 // Protected route
-router.get("/me", protect, getMe);
+router.get("/me", protect, validate({ query: noQuery }), getMe);
 
 module.exports = router;
