@@ -1,19 +1,27 @@
 const express = require("express");
-const router = express.Router();
-
 const {
   getRentalReport,
   getTopBooksReport,
   getPenaltyReport,
   getDashboardStats,
 } = require("../controllers/reportController");
-
 const { protect, authorise } = require("../middleware/authMiddleware");
+const validate = require("../middleware/validate");
+const { noQuery } = require("../validators/common");
+const { reportRangeQuery } = require("../validators/reportSchemas");
 
-// Admin only
-router.get("/dashboard", protect, authorise("admin", "librarian"), getDashboardStats);
-router.get("/rentals", protect, authorise("admin"), getRentalReport);
-router.get("/books", protect, authorise("admin"), getTopBooksReport);
-router.get("/penalties", protect, authorise("admin"), getPenaltyReport);
+const router = express.Router();
+const adminOnly = [protect, authorise("admin")];
+
+router.get(
+  "/dashboard",
+  protect,
+  authorise("admin", "librarian"),
+  validate({ query: noQuery }),
+  getDashboardStats
+);
+router.get("/rentals", adminOnly, validate({ query: reportRangeQuery }), getRentalReport);
+router.get("/books", adminOnly, validate({ query: noQuery }), getTopBooksReport);
+router.get("/penalties", adminOnly, validate({ query: noQuery }), getPenaltyReport);
 
 module.exports = router;
