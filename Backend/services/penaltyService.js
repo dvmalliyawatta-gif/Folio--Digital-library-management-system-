@@ -1,15 +1,7 @@
 const Penalty = require("../models/Penalty");
 const User = require("../models/User");
-const { PENALTY_STATUS } = require("../config/constants");
 const { countOverdueDays } = require("../utils/overdueDays");
-
-/** Works out the status from the money, so it stays true when a total grows. */
-const derivePenaltyStatus = ({ totalAmount, paidAmount, waivedAmount }) => {
-  const settled = paidAmount + waivedAmount;
-  if (settled <= 0) return PENALTY_STATUS.PENDING;
-  if (settled < totalAmount) return PENALTY_STATUS.PARTIAL;
-  return paidAmount > 0 ? PENALTY_STATUS.PAID : PENALTY_STATUS.WAIVED;
-};
+const { derivePenaltyStatus } = require("../utils/penaltyStatus");
 
 /**
  * Brings one rental's penalty up to date. This is the ONLY place that charges
