@@ -1,5 +1,15 @@
 const { z } = require("zod");
-const { newPassword, existingPassword, fullName, phone, address } = require("./authSchemas");
+const {
+  email,
+  newPassword,
+  existingPassword,
+  fullName,
+  phone,
+  address,
+} = require("./authSchemas");
+
+const STAFF_ROLES = ["librarian", "admin"];
+const ALL_ROLES = ["reader", ...STAFF_ROLES];
 
 // FR-R10: the email cannot be changed here because it needs re-verification.
 const profileBody = z
@@ -19,9 +29,27 @@ const statusBody = z.strictObject({
 });
 
 const userListQuery = z.strictObject({
-  role: z.enum(["reader", "librarian", "admin"]).optional(),
+  role: z.enum(ALL_ROLES).optional(),
   status: z.enum(["active", "suspended", "deactivated"]).optional(),
   search: z.string().max(100).optional(),
 });
 
-module.exports = { profileBody, changePasswordBody, statusBody, userListQuery };
+// FR-A09. No password field: the new user chooses it from the invitation.
+const createStaffBody = z.strictObject({
+  fullName,
+  email,
+  phone,
+  address,
+  role: z.enum(STAFF_ROLES, { error: "Role must be librarian or admin." }),
+});
+
+const roleBody = z.strictObject({ role: z.enum(ALL_ROLES, { error: "Invalid role." }) });
+
+module.exports = {
+  profileBody,
+  changePasswordBody,
+  statusBody,
+  userListQuery,
+  createStaffBody,
+  roleBody,
+};

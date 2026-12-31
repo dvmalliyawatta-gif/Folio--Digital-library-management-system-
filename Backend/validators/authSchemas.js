@@ -57,6 +57,7 @@ module.exports = {
   forgotPasswordBody,
   resetPasswordBody,
   tokenParams,
+  email,
   newPassword,
   existingPassword,
   fullName,

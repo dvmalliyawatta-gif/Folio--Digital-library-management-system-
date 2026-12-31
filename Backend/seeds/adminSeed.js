@@ -1,78 +1,62 @@
-const mongoose = require("mongoose");
-const bcrypt = require("bcryptjs");
-const User = require("../models/User");
-const SystemSettings = require("../models/SystemSettings");
+/**
+ * Creates the first administrator and the default settings.
+ * The details come from ADMIN_EMAIL and ADMIN_PASSWORD in .env.
+ *
+ *   npm run seed
+ */
 require("dotenv").config();
+const bcrypt = require("bcryptjs");
+const mongoose = require("mongoose");
+const User = require("../models/User");
+const generateMembershipId = require("../utils/generateMembershipId");
+const { getSystemSettings } = require("../services/settingsService");
+const { email, newPassword } = require("../validators/authSchemas");
 
-// ── Default admin credentials ─────────────────────────────────────────────────
-const ADMIN = {
-  fullName: "System Administrator",
-  email: "admin@folio.com",
-  password: "Admin@1234",
-  phone: "0000000000",
-  address: "Folio Library",
-  role: "admin",
-  membershipId: "LIB-ADMIN-0001",
-  status: "active",
-  emailVerified: true,
+const BCRYPT_ROUNDS = 12;
+
+/**
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {Promise<boolean>} False if that email already has an account.
+ * @throws {Error} If the email or password is missing or too weak.
+ */
+const seedAdmin = async (env) => {
+  const adminEmail = email.safeParse(env.ADMIN_EMAIL);
+  const password = newPassword.safeParse(env.ADMIN_PASSWORD);
+  if (!adminEmail.success || !password.success) {
+    throw new Error(
+      "Set ADMIN_EMAIL and a strong ADMIN_PASSWORD (8+ characters, upper, lower, number) in .env."
+    );
+  }
+
+  await getSystemSettings();
+  if (await User.exists({ email: adminEmail.data })) return false;
+
+  await User.create({
+    fullName: env.ADMIN_NAME || "System Administrator",
+    email: adminEmail.data,
+    passwordHash: await bcrypt.hash(password.data, BCRYPT_ROUNDS),
+    role: "admin",
+    membershipId: generateMembershipId(),
+    emailVerified: true,
+  });
+  return true;
 };
 
-// ── Default system settings ───────────────────────────────────────────────────
-const DEFAULT_SETTINGS = {
-  maxRentalLimit: 3,
-  reservationHoldDays: 3,
-  loanPeriodDays: 21,
-  penaltyRatePerDay: 20,
-  penaltyWaiverLimit: 500,
-  maxPenaltyBalance: 500,
-};
-
-const seed = async () => {
+const main = async () => {
+  await mongoose.connect(process.env.MONGO_URI);
   try {
-    // Connect to MongoDB
-    await mongoose.connect(process.env.MONGO_URI);
-    console.log("✅ Connected to MongoDB");
-
-    // ── Seed Admin ──────────────────────────────────────────────────────────
-    const existingAdmin = await User.findOne({ email: ADMIN.email });
-
-    if (existingAdmin) {
-      console.log("⚠️  Admin account already exists — skipping.");
-    } else {
-      const passwordHash = await bcrypt.hash(ADMIN.password, 12);
-
-      await User.create({ ...ADMIN, passwordHash });
-
-      console.log("✅ Admin account created:");
-      console.log(`   Email    : ${ADMIN.email}`);
-      console.log(`   Password : ${ADMIN.password}`);
-      console.log("   ⚠️  Please change this password after first login!");
-    }
-
-    // ── Seed System Settings ────────────────────────────────────────────────
-    const existingSettings = await SystemSettings.findOne();
-
-    if (existingSettings) {
-      console.log("⚠️  System settings already exist — skipping.");
-    } else {
-      await SystemSettings.create(DEFAULT_SETTINGS);
-      console.log("✅ Default system settings created:");
-      console.log(`   Max rental limit     : ${DEFAULT_SETTINGS.maxRentalLimit} books`);
-      console.log(`   Reservation hold     : ${DEFAULT_SETTINGS.reservationHoldDays} days`);
-      console.log(`   Loan period          : ${DEFAULT_SETTINGS.loanPeriodDays} days`);
-      console.log(`   Penalty rate         : Rs. ${DEFAULT_SETTINGS.penaltyRatePerDay}/day`);
-      console.log(`   Waiver limit         : Rs. ${DEFAULT_SETTINGS.penaltyWaiverLimit}`);
-      console.log(`   Max penalty balance  : Rs. ${DEFAULT_SETTINGS.maxPenaltyBalance}`);
-    }
-
-    console.log("\n🌱 Seeding complete. You can now start the server.");
-  } catch (error) {
-    console.error(`❌ Seed failed: ${error.message}`);
+    const created = await seedAdmin(process.env);
+    console.log(created ? "Admin account created." : "That account already exists. Nothing changed.");
   } finally {
     await mongoose.disconnect();
-    console.log("🔌 Disconnected from MongoDB");
-    process.exit(0);
   }
 };
 
-seed();
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(`Seed failed: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { seedAdmin };

@@ -1,11 +1,12 @@
 const { createAuthService } = require("../services/authService");
 const { getEmailProvider } = require("../services/email");
 const sendFailure = require("../utils/sendFailure");
+const { apiUrl, clientUrl } = require("../config/appUrls");
 
 const authService = createAuthService({
   emailProvider: getEmailProvider(),
-  apiUrl: process.env.API_URL || `http://localhost:${process.env.PORT || 5000}`,
-  clientUrl: process.env.CLIENT_URL || "http://localhost:5173",
+  apiUrl,
+  clientUrl,
 });
 
 // The same replies are sent whether or not the account exists.

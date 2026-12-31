@@ -18,4 +18,13 @@ const passwordResetEmail = ({ name, link }) => ({
     "The link works once and expires in 15 minutes. If you did not ask for it, ignore this email.",
 });
 
-module.exports = { verificationEmail, passwordResetEmail };
+/** @returns {{subject: string, text: string}} */
+const invitationEmail = ({ name, role, link }) => ({
+  subject: "Your Folio staff account",
+  text:
+    `Hello ${name},\n\nAn administrator created a Folio ${role} account for you.\n` +
+    `Open this link to choose your password:\n${link}\n\n` +
+    "The link works once and expires in 24 hours. After that, use \"Forgot password\".",
+});
+
+module.exports = { verificationEmail, passwordResetEmail, invitationEmail };

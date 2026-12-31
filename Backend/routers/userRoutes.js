@@ -6,6 +6,8 @@ const {
   changePassword,
   updateUserStatus,
   deleteUser,
+  createStaff,
+  changeUserRole,
 } = require("../controllers/userController");
 const { protect, authorise } = require("../middleware/authMiddleware");
 const validate = require("../middleware/validate");
@@ -15,6 +17,8 @@ const {
   changePasswordBody,
   statusBody,
   userListQuery,
+  createStaffBody,
+  roleBody,
 } = require("../validators/userSchemas");
 
 const router = express.Router();
@@ -26,6 +30,7 @@ router.patch("/change-password", protect, validate({ body: changePasswordBody })
 
 // Staff routes
 router.get("/", adminOnly, validate({ query: userListQuery }), getAllUsers);
+router.post("/", adminOnly, validate({ body: createStaffBody }), createStaff);
 router.get(
   "/:id",
   protect,
@@ -38,6 +43,12 @@ router.patch(
   adminOnly,
   validate({ params: idParams, body: statusBody }),
   updateUserStatus
+);
+router.patch(
+  "/:id/role",
+  adminOnly,
+  validate({ params: idParams, body: roleBody }),
+  changeUserRole
 );
 router.delete("/:id", adminOnly, validate({ params: idParams }), deleteUser);
 

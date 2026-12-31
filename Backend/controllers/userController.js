@@ -1,8 +1,26 @@
-const User = require("../models/User");
-const AuditLog = require("../models/AuditLog");
 const bcrypt = require("bcryptjs");
+const User = require("../models/User");
+const AppError = require("../utils/AppError");
+const sendFailure = require("../utils/sendFailure");
+const { clientUrl } = require("../config/appUrls");
+const { getEmailProvider } = require("../services/email");
+const { createUserAdminService } = require("../services/userAdminService");
 
-// ── Get All Users (Admin) ─────────────────────────────────────────────────────
+const BCRYPT_ROUNDS = 12;
+
+const userAdminService = createUserAdminService({
+  emailProvider: getEmailProvider(),
+  clientUrl,
+});
+
+/** Makes search text match literally, so it cannot act as a pattern. */
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const contextOf = (req) => ({ actor: req.user, ipAddress: req.ip });
+
+const ok = (res, body, status = 200) => res.status(status).json({ success: true, ...body });
+
+/** Lists users, optionally filtered. Secret fields are removed by the model. */
 const getAllUsers = async (req, res) => {
   try {
     const { role, status, search } = req.query;
@@ -11,205 +29,114 @@ const getAllUsers = async (req, res) => {
     if (role) filter.role = role;
     if (status) filter.status = status;
     if (search) {
-      filter.$or = [
-        { fullName: new RegExp(search, "i") },
-        { email: new RegExp(search, "i") },
-        { membershipId: new RegExp(search, "i") },
-      ];
+      const pattern = new RegExp(escapeRegex(search), "i");
+      filter.$or = [{ fullName: pattern }, { email: pattern }, { membershipId: pattern }];
     }
 
-    const users = await User.find(filter)
-      .select("-passwordHash -emailVerifyToken -resetPasswordToken")
-      .sort("-createdAt");
-
-    return res.status(200).json({
-      success: true,
-      count: users.length,
-      users,
-    });
+    const users = await User.find(filter).sort("-createdAt");
+    return ok(res, { count: users.length, users });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch users.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Failed to fetch users.");
   }
 };
 
-// ── Get User by ID ────────────────────────────────────────────────────────────
+/** Returns one user. */
 const getUserById = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id).select(
-      "-passwordHash -emailVerifyToken -resetPasswordToken"
-    );
+    const user = await User.findById(req.params.id);
+    if (!user) throw new AppError(404, "User not found.");
 
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      user,
-    });
+    return ok(res, { user });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch user.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Failed to fetch user.");
   }
 };
 
-// ── Update Profile (Reader — own profile) ─────────────────────────────────────
-const updateProfile = async (req, res) => {
+/** Creates a librarian or admin account. */
+const createStaff = async (req, res) => {
   try {
-    const { fullName, phone, address } = req.body;
-
-    const user = await User.findById(req.user._id);
-
-    if (fullName) user.fullName = fullName;
-    if (phone) user.phone = phone;
-    if (address) user.address = address;
-    if (req.file?.path) user.profileImage = req.file.path;
-
-    await user.save();
-
-    return res.status(200).json({
-      success: true,
-      message: "Profile updated successfully.",
-      user: {
-        _id: user._id,
-        fullName: user.fullName,
-        email: user.email,
-        phone: user.phone,
-        address: user.address,
-        profileImage: user.profileImage,
-      },
-    });
+    const { user, emailSent } = await userAdminService.createStaff(req.body, contextOf(req));
+    const message = emailSent
+      ? "Account created and invitation sent."
+      : 'Account created, but the email failed. Ask them to use "Forgot password".';
+    return ok(res, { message, user }, 201);
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update profile.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Failed to create the account.");
   }
 };
 
-// ── Change Password ───────────────────────────────────────────────────────────
-const changePassword = async (req, res) => {
+/** Changes a user's role. */
+const changeUserRole = async (req, res) => {
   try {
-    const { currentPassword, newPassword } = req.body;
-
-    const user = await User.findById(req.user._id);
-
-    const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
-    if (!isMatch) {
-      return res.status(400).json({
-        success: false,
-        message: "Current password is incorrect.",
-      });
-    }
-
-    user.passwordHash = await bcrypt.hash(newPassword, 12);
-    await user.save();
-
-    return res.status(200).json({
-      success: true,
-      message: "Password changed successfully.",
-    });
+    const user = await userAdminService.changeRole(req.params.id, req.body.role, contextOf(req));
+    return ok(res, { message: "User role updated.", user });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to change password.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Failed to change the role.");
   }
 };
 
-// ── Update User Status (Admin) ────────────────────────────────────────────────
+/** Changes an account's status. */
 const updateUserStatus = async (req, res) => {
   try {
     const { status } = req.body;
-    const before = await User.findById(req.params.id).lean();
-
-    const user = await User.findByIdAndUpdate(
-      req.params.id,
-      { status },
-      { new: true }
-    ).select("-passwordHash");
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
-
-    await AuditLog.create({
-      actor: req.user._id,
-      action: "USER_STATUS_UPDATED",
-      targetModel: "User",
-      targetId: user._id,
-      before: { status: before.status },
-      after: { status },
-      ipAddress: req.ip,
-    });
-
-    return res.status(200).json({
-      success: true,
-      message: `User account ${status}.`,
-      user,
-    });
+    const user = await userAdminService.changeStatus(req.params.id, status, contextOf(req));
+    return ok(res, { message: `User account ${status}.`, user });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update user status.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Failed to update user status.");
   }
 };
 
-// ── Delete User (Admin) ───────────────────────────────────────────────────────
+/** Deletes a user. */
 const deleteUser = async (req, res) => {
   try {
-    const user = await User.findByIdAndDelete(req.params.id);
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found.",
-      });
-    }
-
-    await AuditLog.create({
-      actor: req.user._id,
-      action: "USER_DELETED",
-      targetModel: "User",
-      targetId: req.params.id,
-      ipAddress: req.ip,
-    });
-
-    return res.status(200).json({
-      success: true,
-      message: "User deleted successfully.",
-    });
+    await userAdminService.deleteUser(req.params.id, contextOf(req));
+    return ok(res, { message: "User deleted successfully." });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to delete user.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Failed to delete user.");
+  }
+};
+
+/** Updates the signed-in user's own details (FR-R10). */
+const updateProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+
+    // The route has already limited the body to the editable fields.
+    user.set(req.body);
+    if (req.file?.path) user.profileImage = req.file.path;
+    await user.save();
+
+    return ok(res, { message: "Profile updated successfully.", user });
+  } catch (error) {
+    return sendFailure(res, error, "Failed to update profile.");
+  }
+};
+
+/** Changes the signed-in user's password. */
+const changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    const user = await User.findById(req.user._id);
+
+    if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      throw new AppError(400, "Current password is incorrect.");
+    }
+    user.passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+    await user.save();
+
+    return ok(res, { message: "Password changed successfully." });
+  } catch (error) {
+    return sendFailure(res, error, "Failed to change password.");
   }
 };
 
 module.exports = {
   getAllUsers,
   getUserById,
-  updateProfile,
-  changePassword,
+  createStaff,
+  changeUserRole,
   updateUserStatus,
   deleteUser,
+  updateProfile,
+  changePassword,
 };
