@@ -1,5 +1,14 @@
 const mongoose = require("mongoose");
 
+/** Never sent to a client (SRS 7.1). */
+const SECRET_FIELDS = [
+  "passwordHash",
+  "emailVerifyToken",
+  "emailVerifyExpires",
+  "resetPasswordToken",
+  "resetPasswordExpires",
+];
+
 const userSchema = new mongoose.Schema(
   {
     fullName: {
@@ -52,6 +61,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    emailVerifyExpires: {
+      type: Date,
+      default: null,
+    },
     resetPasswordToken: {
       type: String,
       default: null,
@@ -65,7 +78,16 @@ const userSchema = new mongoose.Schema(
       default: 0,
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    // Applies to every API response, including populated users.
+    toJSON: {
+      transform: (_document, result) => {
+        SECRET_FIELDS.forEach((field) => delete result[field]);
+        return result;
+      },
+    },
+  }
 );
 
 module.exports = mongoose.model("User", userSchema);
