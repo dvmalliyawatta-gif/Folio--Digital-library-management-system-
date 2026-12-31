@@ -4,6 +4,7 @@ const {
   approveReservation,
   rejectReservation,
   collectBook,
+  expireReservation,
   returnBook,
   cancelReservation,
   getMyRentals,
@@ -39,6 +40,7 @@ router.patch(
   rejectReservation
 );
 router.patch("/:id/collect", staffOnly, actionOnRental, collectBook);
+router.patch("/:id/expire", staffOnly, actionOnRental, expireReservation);
 router.patch("/:id/return", staffOnly, actionOnRental, returnBook);
 
 module.exports = router;

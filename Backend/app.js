@@ -2,7 +2,6 @@ const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
-//const mongoSanitize = require("express-mongo-sanitize");
 const connectDB = require("./config/db");
 require("dotenv").config();
 
@@ -20,6 +19,7 @@ const auditRoutes        = require("./routers/auditRoutes");
 
 // ── Cron job import ───────────────────────────────────────────────────────────
 const { startPenaltyJob } = require("./jobs/penaltyJob");
+const { startReservationJob } = require("./jobs/reservationJob");
 
 const app = express();
 
@@ -61,10 +61,6 @@ app.use("/api", globalLimiter);
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
 
-// ── Sanitize MongoDB query injection ──────────────────────────────────────────
-//app.use(mongoSanitize());
-//app.use(mongoSanitize({ allowDots: true, replaceWith: "_" }));
-
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get("/", (req, res) => {
   res.json({
@@ -96,14 +92,9 @@ app.use((req, res) => {
 });
 
 // ── Global error handler ──────────────────────────────────────────────────────
-/*app.use((err, req, res, next) => {
-  console.error(`[ERROR] ${err.message}`);
-*/
-
 app.use((err, req, res, next) => {
-  console.error("FULL ERROR STACK:", err.stack);
-  console.error(`[ERROR] ${err.message}`);
-  
+  console.error("[ERROR]", err.stack);
+
   // Mongoose validation error
   if (err.name === "ValidationError") {
     const messages = Object.values(err.errors).map((e) => e.message);
@@ -131,9 +122,11 @@ app.use((err, req, res, next) => {
     });
   }
 
-  res.status(err.statusCode || 500).json({
+  const status = err.statusCode || 500;
+  res.status(status).json({
     success: false,
-    message: err.message || "Internal server error.",
+    // Details of unexpected errors stay in the server log.
+    message: status < 500 ? err.message : "Internal server error.",
   });
 });
 
@@ -147,6 +140,7 @@ connectDB().then(() => {
     console.log(`🌐 API Base: http://localhost:${PORT}/api`);
   });
 
-  // Start cron job after server is up
+  // Start cron jobs after server is up
   startPenaltyJob();
+  startReservationJob();
 });

@@ -6,6 +6,8 @@ const AuditLog = require("../models/AuditLog");
 const { RENTAL_STATUS, ACTIVE_RENTAL_STATUSES } = require("../config/constants");
 const { getSystemSettings } = require("../services/settingsService");
 const { returnRental } = require("../services/returnService");
+const reservationService = require("../services/reservationService");
+const sendFailure = require("../utils/sendFailure");
 
 // Reader fields that are safe to send back (never the password hash or tokens).
 const READER_FIELDS = "fullName email membershipId";
@@ -232,44 +234,28 @@ const rejectReservation = async (req, res) => {
 // ── Record Handover / Collect (Librarian) ─────────────────────────────────────
 const collectBook = async (req, res) => {
   try {
-    const settings = await getSystemSettings();
-
-    const rental = await Rental.findById(req.params.id).populate(BOOK_AND_READER);
-
-    if (!rental || rental.status !== RENTAL_STATUS.APPROVED) {
-      return sendError(res, 404, "Approved reservation not found.");
-    }
-
-    const collectedAt = new Date();
-    rental.status = RENTAL_STATUS.COLLECTED;
-    rental.collectedAt = collectedAt;
-    rental.dueDate = addDays(collectedAt, settings.loanPeriodDays);
-    rental.handledBy = req.user._id;
-    await rental.save();
-
-    await Notification.create({
-      recipient: rental.reader._id,
-      type: "collection_reminder",
-      title: "Book Collected",
-      message: `You have collected "${rental.book.title}". Please return it by ${rental.dueDate.toDateString()}.`,
-      rental: rental._id,
-    });
-
-    await AuditLog.create({
-      actor: req.user._id,
-      action: "RENTAL_COLLECTED",
-      targetModel: "Rental",
-      targetId: rental._id,
+    const rental = await reservationService.collectReservation({
+      rentalId: req.params.id,
+      actorId: req.user._id,
       ipAddress: req.ip,
     });
-
-    return res.status(200).json({
-      success: true,
-      message: "Book handover recorded.",
-      rental,
-    });
+    return res.status(200).json({ success: true, message: "Book handover recorded.", rental });
   } catch (error) {
-    return sendServerError(res, error, "Failed to record handover.");
+    return sendFailure(res, error, "Failed to record handover.");
+  }
+};
+
+// ── Expire Uncollected Reservation (Librarian) ────────────────────────────────
+const expireReservation = async (req, res) => {
+  try {
+    const rental = await reservationService.expireReservation({
+      rentalId: req.params.id,
+      actorId: req.user._id,
+      ipAddress: req.ip,
+    });
+    return res.status(200).json({ success: true, message: "Reservation expired.", rental });
+  } catch (error) {
+    return sendFailure(res, error, "Failed to expire reservation.");
   }
 };
 
@@ -382,6 +368,7 @@ module.exports = {
   approveReservation,
   rejectReservation,
   collectBook,
+  expireReservation,
   returnBook,
   cancelReservation,
   getMyRentals,
