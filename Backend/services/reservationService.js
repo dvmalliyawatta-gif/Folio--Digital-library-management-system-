@@ -1,12 +1,12 @@
 const Rental = require("../models/Rental");
-const Book = require("../models/Book");
-const Notification = require("../models/Notification");
-const AuditLog = require("../models/AuditLog");
+require("../models/Book"); // registers the model used by populate()
 const AppError = require("../utils/AppError");
 const withTransaction = require("../utils/withTransaction");
 const { RENTAL_STATUS } = require("../config/constants");
 const { countOverdueDays } = require("../utils/overdueDays");
 const { getSystemSettings } = require("./settingsService");
+const stockService = require("./stockService");
+const { addDays, auditRental, loadDetails, notifyReader } = require("./rentalSupport");
 
 const EXPIRY_REASON = "Not collected before the deadline";
 
@@ -14,43 +14,12 @@ const EXPIRY_REASON = "Not collected before the deadline";
 const isPastDeadline = (deadline, now) =>
   Boolean(deadline) && countOverdueDays(deadline, now) > 0;
 
-const addDays = (date, days) => {
-  const result = new Date(date);
-  result.setDate(result.getDate() + days);
-  return result;
-};
-
 const findApproved = async (rentalId, session) => {
   const rental = await Rental.findOne({ _id: rentalId, status: RENTAL_STATUS.APPROVED }).session(
     session
   );
   if (!rental) throw new AppError(404, "Approved reservation not found.");
   return rental;
-};
-
-const audit = (action, rental, { actorId, ipAddress }, session) =>
-  AuditLog.create(
-    [{ actor: actorId, action, targetModel: "Rental", targetId: rental._id, ipAddress }],
-    { session }
-  );
-
-/** Loads what the reply and the message need, using only safe reader fields. */
-const loadDetails = (rental) =>
-  rental.populate([{ path: "book" }, { path: "reader", select: "fullName email membershipId" }]);
-
-/** A failed notification must not make a saved change look like a failure. */
-const notify = async (rental, type, title, message) => {
-  try {
-    await Notification.create({
-      recipient: rental.reader._id,
-      type,
-      title,
-      message,
-      rental: rental._id,
-    });
-  } catch (error) {
-    console.error(`[Reservation] Notification failed for rental ${rental._id}:`, error);
-  }
 };
 
 /**
@@ -76,12 +45,12 @@ const collectReservation = async ({ rentalId, actorId, ipAddress, now = new Date
       handledBy: actorId,
     });
     await approved.save({ session });
-    await audit("RENTAL_COLLECTED", approved, { actorId, ipAddress }, session);
+    await auditRental("RENTAL_COLLECTED", approved, { actorId, ipAddress }, session);
     return approved;
   });
 
   await loadDetails(rental);
-  await notify(
+  await notifyReader(
     rental,
     "collection_reminder",
     "Book Collected",
@@ -109,15 +78,15 @@ const expireReservation = async ({ rentalId, actorId, ipAddress, now = new Date(
 
     approved.set({ status: RENTAL_STATUS.CANCELLED, cancellationReason: EXPIRY_REASON });
     await approved.save({ session });
-    await Book.updateOne({ _id: approved.book }, { $inc: { availableStock: 1 } }, { session });
+    await stockService.releaseCopy(approved.book, session);
 
     // The audit log needs a user as actor, so system actions are not logged there.
-    if (actorId) await audit("RENTAL_EXPIRED", approved, { actorId, ipAddress }, session);
+    if (actorId) await auditRental("RENTAL_EXPIRED", approved, { actorId, ipAddress }, session);
     return approved;
   });
 
   await loadDetails(rental);
-  await notify(
+  await notifyReader(
     rental,
     "reservation_expired",
     "Reservation Expired",

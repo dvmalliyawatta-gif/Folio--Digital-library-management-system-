@@ -1,8 +1,26 @@
 const Book = require("../models/Book");
 const AuditLog = require("../models/AuditLog");
+require("../models/Category"); // registers the model used by populate()
 const APIFeatures = require("../utils/apiFeatures");
+const AppError = require("../utils/AppError");
+const sendFailure = require("../utils/sendFailure");
+const withTransaction = require("../utils/withTransaction");
+const stockService = require("../services/stockService");
 
-// ── Get All Books (public, with search + filter + pagination) ─────────────────
+const DUPLICATE_KEY = 11000;
+
+const ok = (res, body, status = 200) => res.status(status).json({ success: true, ...body });
+
+const audit = (req, action, book, details) => ({
+  actor: req.user._id,
+  action,
+  targetModel: "Book",
+  targetId: book._id,
+  ipAddress: req.ip,
+  ...details,
+});
+
+/** Public catalogue with search, filters and pages (FR-R03). */
 const getAllBooks = async (req, res) => {
   try {
     const features = new APIFeatures(
@@ -16,255 +34,114 @@ const getAllBooks = async (req, res) => {
 
     const books = await features.query;
     const total = await Book.countDocuments({ status: "active" });
-
-    return res.status(200).json({
-      success: true,
-      total,
-      count: books.length,
-      books,
-    });
+    return ok(res, { total, count: books.length, books });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch books.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Failed to fetch books.");
   }
 };
 
-// ── Get Single Book ───────────────────────────────────────────────────────────
+/** One active book (FR-R05). */
 const getBookById = async (req, res) => {
   try {
-    const book = await Book.findById(req.params.id).populate("category", "name");
-
-    if (!book || book.status === "archived") {
-      return res.status(404).json({
-        success: false,
-        message: "Book not found.",
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      book,
-    });
+    const book = await Book.findOne({ _id: req.params.id, status: "active" }).populate(
+      "category",
+      "name"
+    );
+    if (!book) throw new AppError(404, "Book not found.");
+    return ok(res, { book });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch book.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Failed to fetch book.");
   }
 };
 
-// ── Create Book (Librarian / Admin) ───────────────────────────────────────────
+/** Adds a book (FR-L08). The route has already validated the body. */
 const createBook = async (req, res) => {
   try {
-    const {
-      title, authors, isbn, category, genre,
-      publisher, publishedYear, language,
-      description, totalStock,
-    } = req.body;
-
-    const existingBook = await Book.findOne({ isbn });
-    if (existingBook) {
-      return res.status(400).json({
-        success: false,
-        message: "A book with this ISBN already exists.",
-      });
-    }
-
-    const coverImage = req.file?.path || null; // Cloudinary URL via multer
-
-    const book = await Book.create({
-      title, authors, isbn, category, genre,
-      publisher, publishedYear, language,
-      description, totalStock, coverImage,
-    });
-
-    await AuditLog.create({
-      actor: req.user._id,
-      action: "BOOK_CREATED",
-      targetModel: "Book",
-      targetId: book._id,
-      after: book.toObject(),
-      ipAddress: req.ip,
-    });
-
-    return res.status(201).json({
-      success: true,
-      message: "Book added successfully.",
-      book,
-    });
+    const book = await Book.create({ ...req.body, coverImage: req.file?.path ?? null });
+    await AuditLog.create(audit(req, "BOOK_CREATED", book, { after: book.toObject() }));
+    return ok(res, { message: "Book added successfully.", book }, 201);
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to create book.",
-      error: error.message,
-    });
+    // The unique index also catches two requests that arrive together.
+    const failure =
+      error.code === DUPLICATE_KEY
+        ? new AppError(400, "A book with this ISBN already exists.")
+        : error;
+    return sendFailure(res, failure, "Failed to create book.");
   }
 };
 
-
-
-// ── Update Book (Librarian / Admin) ───────────────────────────────────────────
+/** Edits book details (FR-L09). Stock is never changed here. */
 const updateBook = async (req, res) => {
   try {
     const book = await Book.findById(req.params.id);
-
-    if (!book) {
-      return res.status(404).json({
-        success: false,
-        message: "Book not found.",
-      });
-    }
+    if (!book) throw new AppError(404, "Book not found.");
 
     const before = book.toObject();
-
-    const allowedFields = [
-      "title", "authors", "category", "genre",
-      "publisher", "publishedYear", "language", "description",
-    ];
-
-    allowedFields.forEach((field) => {
-      if (req.body[field] !== undefined) {
-        book[field] = req.body[field];
-      }
-    });
-
-    if (req.file?.path) {
-      book.coverImage = req.file.path;
-    }
-
+    book.set(req.body);
+    if (req.file?.path) book.coverImage = req.file.path;
+    // save() writes only the changed fields, so it cannot overwrite stock.
     await book.save();
 
-    await AuditLog.create({
-      actor: req.user._id,
-      action: "BOOK_UPDATED",
-      targetModel: "Book",
-      targetId: book._id,
-      before,
-      after: book.toObject(),
-      ipAddress: req.ip,
-    });
-
-    return res.status(200).json({
-      success: true,
-      message: "Book updated successfully.",
-      book,
-    });
+    await AuditLog.create(audit(req, "BOOK_UPDATED", book, { before, after: book.toObject() }));
+    return ok(res, { message: "Book updated successfully.", book });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update book.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Failed to update book.");
   }
 };
 
-// ── Update Stock ──────────────────────────────────────────────────────────────
+/** Adds or removes copies, with a reason (FR-L10). */
 const updateStock = async (req, res) => {
   try {
     const { adjustment, reason } = req.body;
-    // adjustment: positive = new copies, negative = lost/damaged
 
-    if (!reason) {
-      return res.status(400).json({
-        success: false,
-        message: "A reason is required for stock adjustments.",
-      });
-    }
+    const book = await withTransaction(async (session) => {
+      const updated = await stockService.changeTotalStock(req.params.id, adjustment, session);
+      if (!updated) {
+        const exists = await Book.exists({ _id: req.params.id }).session(session);
+        throw exists
+          ? new AppError(400, "Stock adjustment would result in negative stock.")
+          : new AppError(404, "Book not found.");
+      }
 
-    const book = await Book.findById(req.params.id);
-    if (!book) {
-      return res.status(404).json({
-        success: false,
-        message: "Book not found.",
-      });
-    }
-
-    const newTotal = book.totalStock + adjustment;
-    const newAvailable = book.availableStock + adjustment;
-
-    if (newTotal < 0 || newAvailable < 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Stock adjustment would result in negative stock.",
-      });
-    }
-
-    const before = book.toObject();
-    book.totalStock = newTotal;
-    book.availableStock = newAvailable;
-    await book.save();
-
-    await AuditLog.create({
-      actor: req.user._id,
-      action: "STOCK_UPDATED",
-      targetModel: "Book",
-      targetId: book._id,
-      before,
-      after: book.toObject(),
-      note: reason,
-      ipAddress: req.ip,
+      const { totalStock, availableStock } = updated;
+      const before = {
+        totalStock: totalStock - adjustment,
+        availableStock: availableStock - adjustment,
+      };
+      await AuditLog.create(
+        [
+          audit(req, "STOCK_UPDATED", updated, {
+            before,
+            after: { totalStock, availableStock },
+            note: reason,
+          }),
+        ],
+        { session }
+      );
+      return updated;
     });
 
-    return res.status(200).json({
-      success: true,
-      message: "Stock updated successfully.",
-      book,
-    });
+    return ok(res, { message: "Stock updated successfully.", book });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update stock.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Failed to update stock.");
   }
 };
 
-// ── Archive Book (Admin) ──────────────────────────────────────────────────────
+/** Hides a book without deleting its records. */
 const archiveBook = async (req, res) => {
   try {
     const book = await Book.findByIdAndUpdate(
       req.params.id,
       { status: "archived" },
-      { new: true }
+      { returnDocument: "after" }
     );
+    if (!book) throw new AppError(404, "Book not found.");
 
-    if (!book) {
-      return res.status(404).json({
-        success: false,
-        message: "Book not found.",
-      });
-    }
-
-    await AuditLog.create({
-      actor: req.user._id,
-      action: "BOOK_ARCHIVED",
-      targetModel: "Book",
-      targetId: book._id,
-      ipAddress: req.ip,
-    });
-
-    return res.status(200).json({
-      success: true,
-      message: "Book archived successfully.",
-    });
+    await AuditLog.create(audit(req, "BOOK_ARCHIVED", book));
+    return ok(res, { message: "Book archived successfully." });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to archive book.",
-      error: error.message,
-    });
+    return sendFailure(res, error, "Failed to archive book.");
   }
 };
 
-module.exports = {
-  getAllBooks,
-  getBookById,
-  createBook,
-  updateBook,
-  updateStock,
-  archiveBook,
-};
+module.exports = { getAllBooks, getBookById, createBook, updateBook, updateStock, archiveBook };

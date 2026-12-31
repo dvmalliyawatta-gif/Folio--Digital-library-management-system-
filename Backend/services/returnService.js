@@ -1,11 +1,12 @@
 const Rental = require("../models/Rental");
-const Book = require("../models/Book");
+require("../models/Book"); // registers the model used by populate()
 const Notification = require("../models/Notification");
 const AuditLog = require("../models/AuditLog");
 const { RENTAL_STATUS, OPEN_LOAN_STATUSES } = require("../config/constants");
 const withTransaction = require("../utils/withTransaction");
 const { getSystemSettings } = require("./settingsService");
 const { chargePenalty } = require("./penaltyService");
+const stockService = require("./stockService");
 
 const describeReturn = (title, { overdueDays, penaltyAmount }) =>
   overdueDays > 0
@@ -38,7 +39,7 @@ const saveReturn = async ({ rentalId, actorId, ipAddress, returnedAt, currentRat
   );
   if (!rental) return null;
 
-  await Book.updateOne({ _id: rental.book }, { $inc: { availableStock: 1 } }, { session });
+  await stockService.releaseCopy(rental.book, session);
 
   // BR-012: the penalty stops on the day of physical return.
   const charge = await chargePenalty({ rental, asOf: returnedAt, currentRate, session });
