@@ -1,91 +1,66 @@
-const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const sessionService = require("../services/sessionService");
+const { verifyAccessToken } = require("../utils/generateToken");
 
-// ── Verify JWT token ──────────────────────────────────────────────────────────
+const BEARER = "Bearer ";
+
+const deny = (res, status, message) => res.status(status).json({ success: false, message });
+
+const readToken = (req) => {
+  const header = req.headers.authorization;
+  return header?.startsWith(BEARER) ? header.slice(BEARER.length) : null;
+};
+
+/** The token's user, or null if the session has ended or the user is gone. */
+const findSessionUser = async ({ id, sid }) => {
+  if (!sid || !(await sessionService.isActive(sid, id))) return null;
+  return User.findById(id).select("-passwordHash");
+};
+
+/** Requires a valid token, a live session and an active account. */
 const protect = async (req, res, next) => {
+  const token = readToken(req);
+  if (!token) return deny(res, 401, "Access denied. No token provided.");
+
+  let claims;
   try {
-    const authHeader = req.headers.authorization;
-
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return res.status(401).json({
-        success: false,
-        message: "Access denied. No token provided.",
-      });
-    }
-
-    const token = authHeader.split(" ")[1];
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-    const user = await User.findById(decoded.id).select("-passwordHash");
-
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: "User no longer exists.",
-      });
-    }
-
-    if (user.status === "suspended") {
-      return res.status(403).json({
-        success: false,
-        message: "Your account has been suspended. Contact the library.",
-      });
-    }
-
-    if (user.status === "deactivated") {
-      return res.status(403).json({
-        success: false,
-        message: "Your account has been deactivated.",
-      });
-    }
-
-    req.user = user;
-    next();
+    claims = verifyAccessToken(token);
   } catch (error) {
-    if (error.name === "TokenExpiredError") {
-      return res.status(401).json({
-        success: false,
-        message: "Session expired. Please login again.",
-      });
-    }
-    return res.status(401).json({
-      success: false,
-      message: "Invalid token.",
-    });
+    const expired = error.name === "TokenExpiredError";
+    return deny(res, 401, expired ? "Session expired. Please login again." : "Invalid token.");
   }
+
+  const user = await findSessionUser(claims);
+  if (!user) return deny(res, 401, "Your session has ended. Please log in again.");
+  if (user.status !== "active") return deny(res, 403, `Your account is ${user.status}.`);
+
+  req.user = user;
+  return next();
 };
 
-// ── Role-based access control ─────────────────────────────────────────────────
-const authorise = (...roles) => {
-  return (req, res, next) => {
+/** Role-based access control. Use after protect. */
+const authorise =
+  (...roles) =>
+  (req, res, next) => {
     if (!roles.includes(req.user.role)) {
-      return res.status(403).json({
-        success: false,
-        message: `Access denied. Required role: ${roles.join(" or ")}.`,
-      });
+      return deny(res, 403, `Access denied. Required role: ${roles.join(" or ")}.`);
     }
-    next();
+    return next();
   };
-};
 
-// ── Optional auth (for guest-accessible routes) ───────────────────────────────
+/** For public routes: a bad or missing token just means "guest". */
 const optionalAuth = async (req, res, next) => {
-  try {
-    const authHeader = req.headers.authorization;
+  const token = readToken(req);
+  req.user = null;
+  if (!token) return next();
 
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      const token = authHeader.split(" ")[1];
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      const user = await User.findById(decoded.id).select("-passwordHash");
-      req.user = user || null;
-    } else {
-      req.user = null;
-    }
-    next();
+  try {
+    const user = await findSessionUser(verifyAccessToken(token));
+    if (user?.status === "active") req.user = user;
   } catch {
-    req.user = null;
-    next();
+    // The visitor stays a guest.
   }
+  return next();
 };
 
 module.exports = { protect, authorise, optionalAuth };

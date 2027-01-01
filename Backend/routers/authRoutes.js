@@ -4,6 +4,9 @@ const {
   verifyEmail,
   resendVerification,
   login,
+  getCsrfToken,
+  refresh,
+  logout,
   forgotPassword,
   resetPassword,
   getMe,
@@ -11,6 +14,7 @@ const {
 const { protect } = require("../middleware/authMiddleware");
 const validate = require("../middleware/validate");
 const { createEmailLimiter } = require("../middleware/emailLimiter");
+const { requireCsrf } = require("../middleware/csrf");
 const { noQuery } = require("../validators/common");
 const {
   registerBody,
@@ -39,6 +43,11 @@ router.post(
   validate({ params: tokenParams, body: resetPasswordBody }),
   resetPassword
 );
+
+// Session routes: they use the cookie, so changes need the CSRF token.
+router.get("/csrf", validate({ query: noQuery }), getCsrfToken);
+router.post("/refresh", requireCsrf, validate({ body: noQuery }), refresh);
+router.post("/logout", requireCsrf, validate({ body: noQuery }), logout);
 
 // Protected route
 router.get("/me", protect, validate({ query: noQuery }), getMe);

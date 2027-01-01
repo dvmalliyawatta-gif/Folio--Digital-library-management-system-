@@ -1,6 +1,7 @@
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
+const cookieParser = require("cookie-parser");
 const rateLimit = require("express-rate-limit");
 const connectDB = require("./config/db");
 require("dotenv").config();
@@ -45,7 +46,7 @@ const globalLimiter = rateLimit({
   },
 });
 
-// Stricter limiter for auth routes — 20 requests per 15 minutes
+// Stricter limiter for routes where passwords or tokens can be guessed
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
@@ -60,6 +61,7 @@ app.use("/api", globalLimiter);
 // ── Body parsers ──────────────────────────────────────────────────────────────
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
+app.use(cookieParser());
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get("/", (req, res) => {
@@ -72,7 +74,8 @@ app.get("/", (req, res) => {
 });
 
 // ── API routes ────────────────────────────────────────────────────────────────
-app.use("/api/auth",          authLimiter, authRoutes);
+app.use(["/api/auth/login", "/api/auth/reset-password", "/api/auth/verify-email"], authLimiter);
+app.use("/api/auth",          authRoutes);
 app.use("/api/books",         bookRoutes);
 app.use("/api/categories",    categoryRoutes);
 app.use("/api/rentals",       rentalRoutes);

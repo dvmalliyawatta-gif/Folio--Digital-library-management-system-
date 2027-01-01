@@ -1,19 +1,17 @@
 const jwt = require("jsonwebtoken");
 
-const generateAccessToken = (userId, role) => {
-  return jwt.sign(
-    { id: userId, role },
-    process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
-  );
-};
+const ACCESS_TOKEN_LIFETIME = "15m";
+const ALGORITHM = "HS256";
 
-const generateRefreshToken = (userId) => {
-  return jwt.sign(
-    { id: userId },
-    process.env.JWT_REFRESH_SECRET,
-    { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || "30d" }
-  );
-};
+/** A short-lived token tied to one session, so logout can cancel it. */
+const generateAccessToken = (userId, sessionId) =>
+  jwt.sign({ id: userId, sid: sessionId }, process.env.JWT_SECRET, {
+    algorithm: ALGORITHM,
+    expiresIn: ACCESS_TOKEN_LIFETIME,
+  });
 
-module.exports = { generateAccessToken, generateRefreshToken };
+/** @throws If the token is forged, changed or expired. */
+const verifyAccessToken = (token) =>
+  jwt.verify(token, process.env.JWT_SECRET, { algorithms: [ALGORITHM] });
+
+module.exports = { generateAccessToken, verifyAccessToken };
