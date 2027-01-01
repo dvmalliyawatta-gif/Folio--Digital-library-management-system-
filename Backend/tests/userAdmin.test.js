@@ -1,5 +1,4 @@
 const express = require("express");
-const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const User = require("../models/User");
 const Rental = require("../models/Rental");
@@ -8,6 +7,7 @@ const { createUserAdminService } = require("../services/userAdminService");
 const { createAuthService } = require("../services/authService");
 const { seedAdmin } = require("../seeds/adminSeed");
 const { startTestDb } = require("./testDb");
+const { tokenFor } = require("./testSession");
 
 process.env.JWT_SECRET = "test-only-secret";
 
@@ -47,7 +47,7 @@ const send = async (method, path, body, actor = admin) => {
     method,
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${jwt.sign({ id: actor.id }, process.env.JWT_SECRET)}`,
+      Authorization: `Bearer ${await tokenFor(actor)}`,
     },
     body: body && JSON.stringify(body),
   });

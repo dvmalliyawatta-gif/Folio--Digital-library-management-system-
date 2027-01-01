@@ -3,7 +3,7 @@ const User = require("../models/User");
 const AuditLog = require("../models/AuditLog");
 const AppError = require("../utils/AppError");
 const generateMembershipId = require("../utils/generateMembershipId");
-const { generateAccessToken } = require("../utils/generateToken");
+const sessionService = require("./sessionService");
 const { createSecureToken, hashToken } = require("../utils/secureToken");
 const { verificationEmail, passwordResetEmail } = require("../utils/emailTemplates");
 
@@ -114,7 +114,8 @@ const createAuthService = ({ emailProvider, apiUrl, clientUrl }) => {
       }
 
       await audit(user, "USER_LOGIN", ipAddress);
-      return { token: generateAccessToken(user._id, user.role), user: publicProfile(user) };
+      const tokens = await sessionService.start(user._id);
+      return { ...tokens, user: publicProfile(user) };
     },
 
     /** Emails a reset link if the account exists. Says nothing about the account. */
@@ -141,6 +142,8 @@ const createAuthService = ({ emailProvider, apiUrl, clientUrl }) => {
       );
       if (!user) throw new AppError(400, "Reset token is invalid or has expired.");
 
+      // A thief who knew the old password is signed out too.
+      await sessionService.endAllForUser(user._id);
       await audit(user, "PASSWORD_RESET", ipAddress);
     },
   };

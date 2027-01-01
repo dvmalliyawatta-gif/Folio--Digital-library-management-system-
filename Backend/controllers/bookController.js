@@ -1,11 +1,10 @@
 const Book = require("../models/Book");
 const AuditLog = require("../models/AuditLog");
-require("../models/Category"); // registers the model used by populate()
-const APIFeatures = require("../utils/apiFeatures");
 const AppError = require("../utils/AppError");
 const sendFailure = require("../utils/sendFailure");
 const withTransaction = require("../utils/withTransaction");
 const stockService = require("../services/stockService");
+const catalogueService = require("../services/catalogueService");
 
 const DUPLICATE_KEY = 11000;
 
@@ -20,21 +19,11 @@ const audit = (req, action, book, details) => ({
   ...details,
 });
 
-/** Public catalogue with search, filters and pages (FR-R03). */
+/** Public catalogue with search, filters and pages (FR-R03, FR-R04). */
 const getAllBooks = async (req, res) => {
   try {
-    const features = new APIFeatures(
-      Book.find({ status: "active" }).populate("category", "name"),
-      req.query
-    )
-      .search(["title", "authors", "isbn"])
-      .filter()
-      .sort()
-      .paginate();
-
-    const books = await features.query;
-    const total = await Book.countDocuments({ status: "active" });
-    return ok(res, { total, count: books.length, books });
+    const result = await catalogueService.listBooks(req.query);
+    return ok(res, { count: result.books.length, ...result });
   } catch (error) {
     return sendFailure(res, error, "Failed to fetch books.");
   }

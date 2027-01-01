@@ -1,5 +1,4 @@
 const express = require("express");
-const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const User = require("../models/User");
 const Book = require("../models/Book");
@@ -12,6 +11,7 @@ const {
   expireOverdueReservations,
 } = require("../services/reservationService");
 const { startTestDb } = require("./testDb");
+const { tokenFor } = require("./testSession");
 
 process.env.JWT_SECRET = "test-only-secret";
 
@@ -123,7 +123,7 @@ test("only staff can expire a reservation", async () => {
   const reader = await User.findOne({ role: "reader" });
   const expireAs = async (user) => {
     const url = `http://localhost:${server.address().port}/api/rentals/${rental.id}/expire`;
-    const token = jwt.sign({ id: user.id }, process.env.JWT_SECRET);
+    const token = await tokenFor(user);
     return (await fetch(url, { method: "PATCH", headers: { Authorization: `Bearer ${token}` } }))
       .status;
   };

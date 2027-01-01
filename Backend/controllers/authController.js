@@ -2,6 +2,14 @@ const { createAuthService } = require("../services/authService");
 const { getEmailProvider } = require("../services/email");
 const sendFailure = require("../utils/sendFailure");
 const { apiUrl, clientUrl } = require("../config/appUrls");
+const sessionService = require("../services/sessionService");
+const {
+  REFRESH_COOKIE,
+  CSRF_COOKIE,
+  setCsrfCookie,
+  setSessionCookies,
+  clearSessionCookies,
+} = require("../config/sessionCookies");
 
 const authService = createAuthService({
   emailProvider: getEmailProvider(),
@@ -48,13 +56,45 @@ const resendVerification = async (req, res) => {
   }
 };
 
-/** Signs a user in. */
+/** Signs a user in. The refresh token goes only into the cookie. */
 const login = async (req, res) => {
   try {
-    const session = await authService.login(req.body, req.ip);
-    return res.status(200).json({ success: true, message: "Login successful.", ...session });
+    const { refreshToken, token, user } = await authService.login(req.body, req.ip);
+    const csrfToken = setSessionCookies(res, refreshToken);
+    return res
+      .status(200)
+      .json({ success: true, message: "Login successful.", token, csrfToken, user });
   } catch (error) {
     return sendFailure(res, error, "Login failed.");
+  }
+};
+
+/** Gives the client its CSRF token, for example after a page reload. */
+const getCsrfToken = (req, res) => {
+  const csrfToken = setCsrfCookie(res, req.cookies[CSRF_COOKIE]);
+  return res.status(200).json({ success: true, csrfToken });
+};
+
+/** Renews the access token using the refresh cookie. */
+const refresh = async (req, res) => {
+  try {
+    const { token, refreshToken } = await sessionService.rotate(req.cookies[REFRESH_COOKIE]);
+    const csrfToken = setSessionCookies(res, refreshToken);
+    return res.status(200).json({ success: true, token, csrfToken });
+  } catch (error) {
+    // Cookies are left alone: another tab may have just received new ones.
+    return sendFailure(res, error, "Failed to renew the session.");
+  }
+};
+
+/** Ends this device's session. */
+const logout = async (req, res) => {
+  try {
+    await sessionService.end(req.cookies[REFRESH_COOKIE]);
+    clearSessionCookies(res);
+    return ok(res, "Logged out.");
+  } catch (error) {
+    return sendFailure(res, error, "Logout failed.");
   }
 };
 
@@ -86,6 +126,9 @@ module.exports = {
   verifyEmail,
   resendVerification,
   login,
+  getCsrfToken,
+  refresh,
+  logout,
   forgotPassword,
   resetPassword,
   getMe,

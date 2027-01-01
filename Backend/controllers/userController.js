@@ -2,9 +2,12 @@ const bcrypt = require("bcryptjs");
 const User = require("../models/User");
 const AppError = require("../utils/AppError");
 const sendFailure = require("../utils/sendFailure");
+const escapeRegex = require("../utils/escapeRegex");
 const { clientUrl } = require("../config/appUrls");
 const { getEmailProvider } = require("../services/email");
 const { createUserAdminService } = require("../services/userAdminService");
+const sessionService = require("../services/sessionService");
+const { clearSessionCookies } = require("../config/sessionCookies");
 
 const BCRYPT_ROUNDS = 12;
 
@@ -12,9 +15,6 @@ const userAdminService = createUserAdminService({
   emailProvider: getEmailProvider(),
   clientUrl,
 });
-
-/** Makes search text match literally, so it cannot act as a pattern. */
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const contextOf = (req) => ({ actor: req.user, ipAddress: req.ip });
 
@@ -112,7 +112,7 @@ const updateProfile = async (req, res) => {
   }
 };
 
-/** Changes the signed-in user's password. */
+/** Changes the password and signs out every device, including this one. */
 const changePassword = async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
@@ -124,7 +124,9 @@ const changePassword = async (req, res) => {
     user.passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
     await user.save();
 
-    return ok(res, { message: "Password changed successfully." });
+    await sessionService.endAllForUser(user._id);
+    clearSessionCookies(res);
+    return ok(res, { message: "Password changed. Please log in again." });
   } catch (error) {
     return sendFailure(res, error, "Failed to change password.");
   }

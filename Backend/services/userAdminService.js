@@ -7,6 +7,7 @@ const generateMembershipId = require("../utils/generateMembershipId");
 const { createSecureToken } = require("../utils/secureToken");
 const { invitationEmail } = require("../utils/emailTemplates");
 const { ACTIVE_RENTAL_STATUSES } = require("../config/constants");
+const sessionService = require("./sessionService");
 
 const BCRYPT_ROUNDS = 12;
 const INVITATION_LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -118,6 +119,7 @@ const createUserAdminService = ({ emailProvider, clientUrl }) => {
 
       user.status = status;
       await user.save();
+      if (status !== "active") await sessionService.endAllForUser(user._id);
       await audit(context, "USER_STATUS_UPDATED", user, {
         before: { status: previous },
         after: { status },
@@ -131,6 +133,7 @@ const createUserAdminService = ({ emailProvider, clientUrl }) => {
       const user = await User.findByIdAndDelete(userId);
       if (!user) throw new AppError(404, "User not found.");
 
+      await sessionService.endAllForUser(user._id);
       await audit(context, "USER_DELETED", user);
     },
   };

@@ -1,10 +1,10 @@
 const express = require("express");
-const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const User = require("../models/User");
 const Book = require("../models/Book");
 const Category = require("../models/Category");
 const { startTestDb } = require("./testDb");
+const { tokenFor } = require("./testSession");
 
 process.env.JWT_SECRET = "test-only-secret";
 
@@ -63,7 +63,7 @@ beforeEach(async () => {
     membershipId: "LIB-TEST-1",
     role: "admin",
   });
-  token = jwt.sign({ id: admin.id }, process.env.JWT_SECRET);
+  token = await tokenFor(admin);
 });
 
 describe("books", () => {
