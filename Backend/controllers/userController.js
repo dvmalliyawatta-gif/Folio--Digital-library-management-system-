@@ -2,6 +2,7 @@ const bcrypt = require("bcryptjs");
 const User = require("../models/User");
 const AppError = require("../utils/AppError");
 const sendFailure = require("../utils/sendFailure");
+const escapeRegex = require("../utils/escapeRegex");
 const { clientUrl } = require("../config/appUrls");
 const { getEmailProvider } = require("../services/email");
 const { createUserAdminService } = require("../services/userAdminService");
@@ -12,9 +13,6 @@ const userAdminService = createUserAdminService({
   emailProvider: getEmailProvider(),
   clientUrl,
 });
-
-/** Makes search text match literally, so it cannot act as a pattern. */
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const contextOf = (req) => ({ actor: req.user, ipAddress: req.ip });
 

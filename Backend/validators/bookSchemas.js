@@ -69,20 +69,35 @@ const stockBody = z.strictObject({
 
 const positiveNumberText = z.string().regex(/^[1-9]\d{0,5}$/, "Must be a positive whole number.");
 
+const year = z.string().regex(/^\d{4}$/, "Invalid year.");
+
 // Only listed filters are allowed, so "status" cannot reveal archived books.
-const bookListQuery = z.strictObject({
-  search: z.string().max(100).optional(),
-  category: category.optional(),
-  genre: z.string().max(50).optional(),
-  language: z.string().max(50).optional(),
-  publishedYear: z.string().regex(/^\d{4}$/, "Invalid year.").optional(),
-  sort: z
-    .enum(["title", "-title", "publishedYear", "-publishedYear", "createdAt", "-createdAt"])
-    .optional(),
-  page: positiveNumberText.optional(),
-  limit: positiveNumberText
-    .refine((value) => Number(value) <= MAX_PAGE_SIZE, `Limit is at most ${MAX_PAGE_SIZE}.`)
-    .optional(),
-});
+const bookListQuery = z
+  .strictObject({
+    search: z.string().trim().max(100).optional(),
+    category: category.optional(),
+    genre: z.string().max(50).optional(),
+    language: z.string().max(50).optional(),
+    author: z.string().trim().max(100).optional(),
+    publishedYear: year.optional(),
+    yearFrom: year.optional(),
+    yearTo: year.optional(),
+    available: z.enum(["true", "false"]).optional(),
+    sort: z
+      .enum(["title", "-title", "publishedYear", "-publishedYear", "createdAt", "-createdAt"])
+      .optional(),
+    page: positiveNumberText.optional(),
+    limit: positiveNumberText
+      .refine((value) => Number(value) <= MAX_PAGE_SIZE, `Limit is at most ${MAX_PAGE_SIZE}.`)
+      .optional(),
+  })
+  .refine(({ yearFrom, yearTo }) => !yearFrom || !yearTo || yearFrom <= yearTo, {
+    message: "yearFrom must not be after yearTo.",
+    path: ["yearTo"],
+  })
+  .refine(({ publishedYear, yearFrom, yearTo }) => !publishedYear || (!yearFrom && !yearTo), {
+    message: "Use publishedYear or a year range, not both.",
+    path: ["publishedYear"],
+  });
 
 module.exports = { createBookBody, updateBookBody, stockBody, bookListQuery, positiveNumberText };
