@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* Cool paper, ink, and the green of a library binding. */
+  :root {
+    --background: 90 14% 97%;
+    --foreground: 204 32% 13%;
+    --card: 0 0% 100%;
+    --card-foreground: 204 32% 13%;
+    --primary: 172 50% 24%;
+    --primary-foreground: 0 0% 100%;
+    --muted: 150 10% 92%;
+    --muted-foreground: 200 12% 36%;
+    --accent: 40 58% 42%;
+    --accent-foreground: 204 32% 13%;
+    --destructive: 7 59% 41%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 160 10% 83%;
+    --ring: 40 58% 42%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background font-sans text-lg text-foreground antialiased;
+  }
+
+  h1,
+  h2 {
+    @apply font-serif text-balance;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+}
