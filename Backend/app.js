@@ -137,7 +137,12 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 5000;
 
 connectDB().then(() => {
-  app.listen(PORT, () => {
+  // Express 5 passes a failure to this callback, so it must be checked.
+  app.listen(PORT, (error) => {
+    if (error) {
+      console.error(`Cannot open port ${PORT} (${error.code}). Change PORT in .env or stop the program using it.`);
+      process.exit(1);
+    }
     console.log(`🚀 Folio server running on port ${PORT}`);
     console.log(`📌 Environment: ${process.env.NODE_ENV || "development"}`);
     console.log(`🌐 API Base: http://localhost:${PORT}/api`);

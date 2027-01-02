@@ -10,6 +10,6 @@ export default defineConfig({
   server: {
     port: 5173,
     // The browser sees one site, so the strict session cookie works in development.
-    proxy: { "/api": "http://localhost:5000" },
+    proxy: { "/api": "http://localhost:5001" },
   },
 });
