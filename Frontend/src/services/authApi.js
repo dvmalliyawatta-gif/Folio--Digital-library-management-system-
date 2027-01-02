@@ -28,3 +28,17 @@ export const register = async (details) => {
   const { data } = await apiClient.http.post("/auth/register", details);
   return data.message;
 };
+
+const postForMessage = async (url, body) => {
+  const { data } = await apiClient.http.post(url, body);
+  return data.message;
+};
+
+export const verifyEmail = async (token) => {
+  const { data } = await apiClient.http.get(`/auth/verify-email/${encodeURIComponent(token)}`);
+  return data.message;
+};
+export const resendVerification = (email) => postForMessage("/auth/resend-verification", { email });
+export const forgotPassword = (email) => postForMessage("/auth/forgot-password", { email });
+export const resetPassword = (token, password) =>
+  postForMessage(`/auth/reset-password/${encodeURIComponent(token)}`, { password });

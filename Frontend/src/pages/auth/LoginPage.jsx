@@ -44,7 +44,11 @@ export default function LoginPage() {
         <PasswordField autoComplete="current-password" {...field("password")} />
         <Button loading={loading}>Log in</Button>
       </form>
-      <p className="text-sm">New here? <Link to="/register" className="font-bold text-primary underline">Create an account</Link></p>
+      <div className="space-y-2 text-sm">
+        <p>New here? <Link to="/register" className="font-bold text-primary underline">Create an account</Link></p>
+        <p><Link to="/forgot-password" className="text-primary underline">Forgot your password?</Link></p>
+        <p><Link to="/resend-verification" className="text-primary underline">Resend the verification email</Link></p>
+      </div>
     </AuthLayout>
   );
 }
