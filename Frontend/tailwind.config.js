@@ -1,30 +1,20 @@
 import animate from "tailwindcss-animate";
 
-const color = (name) => `hsl(var(--${name}))`;
-const pair = (name) => ({ DEFAULT: color(name), foreground: color(`${name}-foreground`) });
+const color = (name) => `oklch(var(--${name}) / <alpha-value>)`;
+const names = ["background","foreground","card","primary","primary-foreground","muted","muted-foreground","accent","accent-foreground","destructive","border","ring"];
 
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: "class",
   content: ["./index.html", "./src/**/*.{js,jsx}"],
   theme: {
     extend: {
-      colors: {
-        background: color("background"),
-        foreground: color("foreground"),
-        border: color("border"),
-        input: color("border"),
-        ring: color("ring"),
-        card: pair("card"),
-        primary: pair("primary"),
-        muted: pair("muted"),
-        accent: pair("accent"),
-        destructive: pair("destructive"),
-      },
+      colors: Object.fromEntries(names.map((name) => [name, color(name)])),
       fontFamily: {
-        sans: ['"Source Sans 3"', "system-ui", "sans-serif"],
-        serif: ["Literata", "Georgia", "serif"],
+        sans: ["Manrope", "system-ui", "sans-serif"],
+        serif: ["Fraunces", "Georgia", "serif"],
       },
-      borderRadius: { lg: "0.5rem", md: "0.375rem", sm: "0.25rem" },
+      boxShadow: { soft: "0 1px 2px rgb(15 40 30 / .05), 0 12px 32px -14px rgb(15 40 30 / .22)" },
     },
   },
   plugins: [animate],

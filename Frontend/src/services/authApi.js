@@ -22,3 +22,9 @@ export const logout = async () => {
   await apiClient.postWithCsrf("/auth/logout");
   apiClient.setToken(null);
 };
+
+/** FR-R01. Resolves to the server's message. */
+export const register = async (details) => {
+  const { data } = await apiClient.http.post("/auth/register", details);
+  return data.message;
+};
